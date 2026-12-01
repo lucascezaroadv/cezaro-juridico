@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Save, Loader2, Plus, X, User, Building2 } from "lucide-react";
+import { ArrowLeft, Save, Loader2, Plus, X, User, Building2, Search } from "lucide-react";
 import Link from "next/link";
 import { AREA_JURIDICA_LABELS } from "@/shared/types";
 
@@ -145,15 +145,46 @@ function NovoProcessoPage() {
   const [salvando, setSalvando] = useState(false);
   const [poloAtivo, setPoloAtivo] = useState("");
   const [poloPassivo, setPoloPassivo] = useState("");
+  const [buscandoTribunal, setBuscandoTribunal] = useState(false);
+  const [msgTribunal, setMsgTribunal] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
   const {
     register,
     handleSubmit,
+    setValue,
+    getValues,
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: { clienteId: clienteIdParam },
   });
+
+  const buscarNoTribunal = async () => {
+    const numero = getValues("numero")?.trim();
+    if (!numero) return;
+    setBuscandoTribunal(true);
+    setMsgTribunal(null);
+    try {
+      const res = await fetch(`/api/v1/processos/buscar-tribunal?numero=${encodeURIComponent(numero)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setMsgTribunal({ tipo: "erro", texto: data.error ?? "Erro ao consultar tribunal" });
+        return;
+      }
+      if (data.tribunal)        setValue("tribunal", data.tribunal);
+      if (data.vara)            setValue("vara", data.vara);
+      if (data.comarca)         setValue("comarca", data.comarca);
+      if (data.assunto)         setValue("assunto", data.assunto);
+      if (data.dataDistribuicao) setValue("dataDistribuicao", data.dataDistribuicao);
+      if (data.poloAtivo)       setPoloAtivo(data.poloAtivo);
+      if (data.poloPassivo)     setPoloPassivo(data.poloPassivo);
+      setMsgTribunal({ tipo: "ok", texto: `Dados preenchidos a partir do DataJud (${data.totalMovimentos} movimentações encontradas)` });
+    } catch {
+      setMsgTribunal({ tipo: "erro", texto: "Falha na conexão com o DataJud" });
+    } finally {
+      setBuscandoTribunal(false);
+    }
+  };
 
   useEffect(() => {
     fetch("/api/v1/clientes?limit=200")
@@ -237,11 +268,28 @@ function NovoProcessoPage() {
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Número do Processo" error={errors.numero?.message} required>
-              <input
-                {...register("numero")}
-                placeholder="0000000-00.0000.0.00.0000"
-                className={inputCls(errors.numero?.message)}
-              />
+              <div className="flex gap-2">
+                <input
+                  {...register("numero")}
+                  placeholder="0000000-00.0000.0.00.0000"
+                  className={inputCls(errors.numero?.message)}
+                />
+                <button
+                  type="button"
+                  onClick={buscarNoTribunal}
+                  disabled={buscandoTribunal}
+                  title="Buscar dados no DataJud (CNJ)"
+                  className="shrink-0 px-3 py-2.5 bg-[#c9a84c] hover:bg-[#b8933e] text-white rounded-lg disabled:opacity-50 transition-colors flex items-center gap-1.5 text-xs font-semibold"
+                >
+                  {buscandoTribunal ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                  {buscandoTribunal ? "Buscando..." : "Tribunal"}
+                </button>
+              </div>
+              {msgTribunal && (
+                <p className={`text-xs mt-1.5 ${msgTribunal.tipo === "ok" ? "text-green-600" : "text-red-500"}`}>
+                  {msgTribunal.texto}
+                </p>
+              )}
             </Field>
 
             <Field label="Cliente" error={errors.clienteId?.message} required>
