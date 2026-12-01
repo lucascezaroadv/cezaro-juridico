@@ -176,6 +176,36 @@ async function parseComIA(assunto: string, corpo: string, remetente: string): Pr
   return parseRegex(assunto, corpo, remetente);
 }
 
+// ─── Helpers de prazo automático ─────────────────────────────────────────────
+
+function adicionarDiasUteis(inicio: Date, dias: number): Date {
+  const d = new Date(inicio);
+  let adicionados = 0;
+  while (adicionados < dias) {
+    d.setDate(d.getDate() + 1);
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6) adicionados++;
+  }
+  return d;
+}
+
+function detectarDataAudiencia(texto: string): Date | null {
+  const patterns = [
+    /audi[eê]ncia\s+(?:designada\s+para|marcada\s+para|em|no\s+dia)\s+(\d{2})\/(\d{2})\/(\d{4})/i,
+    /(?:data|dia)\s+da\s+audi[eê]ncia[:\s]+(\d{2})\/(\d{2})\/(\d{4})/i,
+    /audi[eê]ncia[^.]{0,60}(\d{2})\/(\d{2})\/(\d{4})/i,
+  ];
+  for (const re of patterns) {
+    const m = texto.match(re);
+    if (m) {
+      const [, d, mo, y] = m;
+      const dt = new Date(Number(y), Number(mo) - 1, Number(d));
+      if (!isNaN(dt.getTime())) return dt;
+    }
+  }
+  return null;
+}
+
 // ─── Sincronizar um usuário ───────────────────────────────────────────────────
 
 const QUERY =
@@ -210,15 +240,24 @@ async function sincronizarUsuario(usuarioId: string): Promise<{ importadas: numb
     const dataPublicacao = new Date(Number(msg.internalDate));
     const prazo          = dados.data_prazo ? new Date(dados.data_prazo) : null;
 
+    // Busca processo por número — tenta match exato e parcial
     let processoId: string | undefined;
     if (dados.numero_processo) {
-      const proc = await prisma.processo.findUnique({
-        where: { numero: dados.numero_processo }, select: { id: true },
+      const numLimpo = dados.numero_processo.replace(/\s/g, "");
+      const proc = await prisma.processo.findFirst({
+        where: {
+          OR: [
+            { numero: numLimpo },
+            { numero: { contains: numLimpo } },
+            { numero: dados.numero_processo },
+          ],
+        },
+        select: { id: true },
       });
       processoId = proc?.id;
     }
 
-    await prisma.intimacao.create({
+    const novaIntimacao = await prisma.intimacao.create({
       data: {
         titulo: dados.titulo, conteudo: dados.conteudo,
         dataPublicacao, prazo, urgencia: dados.urgencia,
@@ -228,6 +267,41 @@ async function sincronizarUsuario(usuarioId: string): Promise<{ importadas: numb
       },
     });
     importadas++;
+
+    // Auto-prazo: consulta em 5 dias úteis + audiência se detectada
+    const prazoExiste = await prisma.prazo.findFirst({
+      where: { intimacaoId: novaIntimacao.id },
+    });
+    if (!prazoExiste) {
+      const dataConsulta = adicionarDiasUteis(new Date(), 5);
+      const dataAudiencia = detectarDataAudiencia(corpo + " " + assunto);
+
+      if (dataAudiencia && dataAudiencia > new Date()) {
+        await prisma.prazo.create({
+          data: {
+            titulo:         `Audiência: ${dados.titulo.slice(0, 80)}`,
+            descricao:      `Audiência detectada automaticamente via e-mail de ${dados.sistema}.`,
+            dataVencimento: dataAudiencia,
+            tipo:           "PROCESSUAL",
+            status:         "PENDENTE",
+            intimacaoId:    novaIntimacao.id,
+            processoId,
+          },
+        });
+      }
+
+      await prisma.prazo.create({
+        data: {
+          titulo:         `Consulta: ${dados.titulo.slice(0, 80)}`,
+          descricao:      `Prazo automático gerado a partir de intimação recebida via ${dados.sistema}. Verifique o prazo fatal e ajuste se necessário.`,
+          dataVencimento: dataConsulta,
+          tipo:           "PROCESSUAL",
+          status:         "PENDENTE",
+          intimacaoId:    novaIntimacao.id,
+          processoId,
+        },
+      });
+    }
   }
 
   await prisma.googleToken.update({

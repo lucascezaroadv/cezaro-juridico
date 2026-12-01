@@ -389,8 +389,16 @@ export async function POST() {
 
     let processoId: string | undefined;
     if (dados.numero_processo) {
-      const proc = await prisma.processo.findUnique({
-        where: { numero: dados.numero_processo },
+      // Tenta match exato primeiro; se não achar, tenta busca parcial
+      const numLimpo = dados.numero_processo.replace(/\s/g, "");
+      const proc = await prisma.processo.findFirst({
+        where: {
+          OR: [
+            { numero: numLimpo },
+            { numero: { contains: numLimpo } },
+            { numero: dados.numero_processo },
+          ],
+        },
         select: { id: true },
       });
       processoId = proc?.id;
