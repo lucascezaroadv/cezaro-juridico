@@ -11,15 +11,17 @@ datasource db {
 // ─────────────────────────────────────────────
 
 model Usuario {
-  id        String   @id @default(cuid())
-  clerkId   String?  @unique
-  senhaHash String?
-  nome      String
-  email     String   @unique
-  cargo     Cargo    @default(ADVOGADO)
-  avatar    String?
-  ativo     Boolean  @default(true)
-  criadoEm DateTime @default(now())
+  id                String    @id @default(cuid())
+  clerkId           String?   @unique
+  senhaHash         String?
+  nome              String
+  email             String    @unique
+  cargo             Cargo     @default(ADVOGADO)
+  avatar            String?
+  ativo             Boolean   @default(true)
+  resetToken        String?   @unique
+  resetTokenExpiry  DateTime?
+  criadoEm         DateTime  @default(now())
 
   processos    Processo[]
   tarefas      Tarefa[]

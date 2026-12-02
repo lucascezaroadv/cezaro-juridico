@@ -2,6 +2,7 @@
 
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { Scale, Loader2, Eye, EyeOff, AlertCircle } from "lucide-react";
 
 function LoginForm() {
@@ -74,7 +75,12 @@ function LoginForm() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-white/50 mb-1.5">Senha</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-white/50">Senha</label>
+                <Link href="/esqueci-senha" className="text-xs text-[#c9a84c]/70 hover:text-[#c9a84c] transition-colors">
+                  Esqueci minha senha
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   type={verSenha ? "text" : "password"}
